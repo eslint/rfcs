@@ -3,12 +3,12 @@
 - RFC PR: https://github.com/eslint/rfcs/pull/156
 - Authors: Nicholas C. Zakas
 
-# Reduce allocations in `SourceCode#traverse()`
+# Replace `SourceCode#traverse()` with `SourceCode#walk()` to reduce allocations
 
 ## Summary
 
-This RFC proposes changing `SourceCode#traverse()` to return a compact
-`TraversalSteps` value backed by two parallel arrays in addition to its current `Iterable<TraversalStep>`, with the intent of deprecating `Iterable<TraversalStep>`. A `TraverseStepsBuilder` in `@eslint/plugin-kit` will provide
+This RFC proposes replacing `SourceCode#traverse()` with `SourceCode#walk()` to return a compact
+`TraversalSteps` value backed by two parallel arrays, with the intent of deprecating `SourceCode#traverse()`. A `StepsBuilder` in `@eslint/plugin-kit` will provide
 an API for creating this representation. The traversal consumer will process
 the arrays with an indexed loop, reducing allocations and iterator overhead.
 
@@ -29,13 +29,11 @@ to use a conventional indexed loop.
 
 ## Detailed Design
 
-### `TraverseSteps` representation
-
-`SourceCode#traverse()` will be updated to also return a `TraverseSteps` object with parallel
+`SourceCode#walk()` will return a `WalkSteps` object with parallel
 `targets` and `details` arrays:
 
 ```ts
-interface TraverseSteps<Node> {
+interface WalkSteps<Node> {
     targets: Array<Node|string>;
     details: Array<number | Array<unknown> | undefined>;
 }
@@ -56,35 +54,20 @@ the same step.
 
 When measured locally, this approach saved 9-10% of run time vs. the current approach.
 
-The return type for `SourceCode#traverse()` then changes to the following (using existing `SourceCodeBase` interface):
-
-```ts
-interface SourceCodeBase<
-	Options extends SourceCodeBaseTypeOptions = {
-		LangOptions: LanguageOptions;
-		RootNode: unknown;
-		SyntaxElementWithLoc: unknown;
-		ConfigNode: unknown;
-	},
-> {
-    traverse(): Iterable<TraversalStep> | TraverseSteps<Option["SyntaxElementWithLoc"]>;
-}
-```
-
 ### Builder
 
-`@eslint/plugin-kit` will provide a `TraverseStepsBuilder` to create the
+`@eslint/plugin-kit` will provide a `StepsBuilder` to create the
 representation without requiring language implementations to manage its
 parallel arrays directly:
 
 ```js
-const steps = new TraverseStepsBuilder();
+const steps = new StepsBuilder();
 
 steps.enter(node);
 steps.exit(node);
 steps.call("functionName", [arg1, arg2]);
 
-return steps;
+return steps.toWalkSteps();
 ```
 
 The builder will append the target and its corresponding detail together for
@@ -92,56 +75,37 @@ each operation. `enter(node)` and `exit(node)` add the node and its phase.
 `call(name, args)` adds the function name and arguments; calls without
 arguments can omit `args`.
 
-For backwards compatibility, the object returned from `TraverseStepsBuilder` will have a `Symbol.iterator` method that yields the same `TraversalStep` object format that consumers currently expect, meaning that will fulfill the `Iterable<TraversalStep>`. This is necessary so that updated language plugins will continue to work with older versions of ESLint. These plugins, however, will not realize any gains for this change and, in fact, will get a bit slower.
+To make it easier to supports both `SourceCode#traverse()` and `SourceCode#walk()`,
+`StepsBuilder` will also support a `toTraverseSteps()` method that will produce
+the current format returned from `SourceCode#traverse()`. This makes it easier
+for plugins to support both methods (to support older versions of ESLint)
+without needing to duplicate logic.
 
 ### Consuming steps
 
-The traversal consumer will recognize `TraverseSteps` and process its entries
-in order with an indexed loop. It will dispatch node targets according to
-their phase and invoke named traversal functions with the associated arguments.
-The sequential representation does not prevent future support for asynchronous
-rule listeners; the consumer can await each listener while preserving order.
-
-In ESLint, this happens primarily in [`SourceCodeTraverser#traverseSync()`](https://github.com/eslint/eslint/blob/48207902fccd37450823b8fd07736d84449ec8e7/lib/linter/source-code-traverser.js#L288), which will be updated to also accept the new `TraversalSteps` format.
-
-`SourceCodeTraverser#traverseSync()` will continue to accept the existing `Iterable<TraversalStep>`
-format during migration. This lets language implementations move to the builder
-independently. The iterable form is a compatibility input to the traversal
-consumer; callers must not rely on the new `SourceCode#traverse()` return value
-itself being iterable.
+[`SourceCodeTraverser#traverseSync()`](https://github.com/eslint/eslint/blob/48207902fccd37450823b8fd07736d84449ec8e7/lib/linter/source-code-traverser.js#L288), which will be updated to also accept the new `WalkSteps` format and optionally call `SourceCode#walk()` when steps are not passed in as an argument. It will continue to support both formats even though `SourceCode#traverse()` will be deprecated.
 
 ### Parent arguments
 
 Several language plugins (`@eslint/markdown`, `@eslint/css`, `@eslint/shell`, `@eslint/json`) actually pass a parent node as the second argument to each rule listener (`(node, parent)`). This use
 case is not supported in this RFC. No rule in these plugins use that second argument; they instead use `sourceCode.getParent(node)`, so making a change does not affect functionality. This will technically be a breaking change for the more mature language plugins but it should be a relatively painless one. Custom rules for these plugins may be relying on the second argument, but a quick analysis of a few plugins showed that `sourceCode.getParent()` is the way people are writing rules.
 
-### API rollout
-
-The [`SourceCodeBase#traverse()`](https://github.com/eslint/rewrite/blob/bf814c02dacf89735a94e4fb078ac483c2bcafd8/packages/core/src/types.ts#L1391) return type will change as will the return type and runtime value of `SourceCode#traverse()`. Direct
-callers and tests that iterate the return value must be updated to use
-`targets` and `details` (or consume steps through the traversal engine). This
-is an intentional breaking change, so the change should ship in a major
-release.
-
 ## Documentation
 
-- Update the `SourceCode#traverse()` API documentation and type declarations to
-  describe `TraversalSteps`, its parallel arrays, and the enter/exit phase
-  values.
-- Document `TraverseStepsBuilder` in `@eslint/plugin-kit`, including its
+- Update the `SourceCode#traverse()` API documentation to mark it as deprecated in favor of `SourceCode#walk()`.
+- Document `StepsBuilder` in `@eslint/plugin-kit`, including its
   `enter()`, `exit()`, and `call()` methods.
 - Update language-plugin and custom-rule guidance to explain that parent nodes
   should be obtained with `sourceCode.getParent(node)`.
 
 ## Drawbacks
 
-- ESLint needs to inspect the value returned from `SourceCode#traverse()` to know whether it can use the new approach or not.
+- ESLint needs to support both `Source#traverse()` and `SourceCode#walk()` to avoid breaking existing language plugins.
 - Language implementations and tests must be updated, including those that
   currently pass parent nodes as visit arguments.
 - The parallel arrays are less self-describing than individual step objects and
   rely on preserving their alignment.
 - Function calls that require arguments still need argument arrays.
-- Language plugins that update and then are used with older versions of ESLint will actually get a bit slower due to the iterator protocol overhead. I think this is an acceptable tradeoff for improved performance in later versions of ESLint.
 
 ## Backwards Compatibility Analysis
 
@@ -160,14 +124,11 @@ This proposal is also backwards compatible for language plugins that use `Traver
 3. **Use a single flat array.** This could encode targets and details together,
    but would require consumers to decode a less explicit layout. Two parallel
    arrays make the step data and its alignment easier to inspect.
-4. **Define a new method on `SourceCode`.** We could define a completely new
-   method (maybe `Source#walk()`?) to encapsulate the new approach and then
-   deprecate `SourceCode#traverse()`. This would make it easier for ESLint to
-   identify which approach to use.
+4. **Hae `SourceCode#traverse()` optionally return `WalkSteps`.** We could keep the existing method and let it return the new `WalkSteps` format, but that means all consumers would have to inspect the return value to figure out whether it's the old or new format.
 
 ## Open Questions
 
-None.
+* Should we ever remove support for `SourceCode#traverse()`?
 
 ## Help Needed
 
