@@ -38,7 +38,8 @@ Plan:
 
 - [`conf/globals.js`](https://github.com/eslint/eslint/blob/main/conf/globals.js) - Add a new `latest` entry that will contain all globals past ES2026. We'll no longer add year or numeric edition configurations.
 - [`lib/rules/utils/ast-utils.js`](https://github.com/eslint/eslint/blob/main/lib/rules/utils/ast-utils.js) - Update `ECMASCRIPT_GLOBALS` to be `globals.latest`.
-- [`lib/languages/js/index.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/index.js#L77) - Update the `normalizeEcmaVersionForLanguageOptions()` to return `"latest"` as the default value.
+- [`lib/languages/js/index.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/index.js) - Update the `normalizeEcmaVersionForLanguageOptions()` to return `"latest"` as the default value.
+- [`lib/languages/js/source-code/source-code.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/source-code/source-code.js) - Update `getGlobalsForEcmaVersion()` to properly default to `globals.latest`.
 
 ## Documentation
 
@@ -54,15 +55,18 @@ Plan:
 
 ## Backwards Compatibility Analysis
 
-This proposal is backwards compatible. It does not remove existing functionality.
+There are two areas of concern: parsers and rules.
 
-The only area of concern is passing `"latest"` to parsers instead of the yearly value we currently always calculate. However, the three most common parsers already support `"latest"` as a valid value of `ecmaVersion`:
+For parsers, we'll be passing `"latest"` to parsers instead of the yearly value we currently always calculate. However, the three most common parsers already support `"latest"` as a valid value of `ecmaVersion`:
 
 - [Espree](https://github.com/eslint/js/tree/main/packages/espree#options)
 - [typescript-eslint/parser](https://typescript-eslint.io/packages/parser/#ecmaversion)
 - [Babel ESLint parser](https://github.com/babel/babel/blob/06fb199e92c8dc905edc6687b0d692d964636115/eslint/babel-eslint-parser/src/configuration.ts#L6)
 
-If there is any concern over parser compatibility, we can defer this change for a major release.
+This doesn't cover all possible parsers but does represent a good portion of custom parsers.
+
+For rules, if they are using `context.languageOptions.ecmaVersion` as a number (i.e., `context.languageOptions.ecmaVersion > 2020`), then passing `"latest"` will break that logic.
+
 
 ## Alternatives
 
