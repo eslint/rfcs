@@ -148,7 +148,7 @@ There are no version options. The latest JavaScript, TypeScript, and JSX syntax 
 
 #### Scope analysis understands types
 
-`analyze()` produces the scope graph as a third binary buffer, addressing AST nodes by their offsets in the parse buffer. It reproduces `eslint-scope` for JavaScript and `@typescript-eslint/scope-manager` for TypeScript as one walk, checked against both. Where the two references disagree about ground both cover, `eslint-scope` wins; where only the TypeScript analyzer has an opinion, it wins. Three disagreements survive as options rather than decisions, because both answers are defensible: whether JSX references a factory such as `React` (`jsxPragma` and `jsxFragmentName`), whether the global scope is seeded with TypeScript's standard library (`globals`), and whether `export { a }` names a type as well as a value (`dialect`).
+`analyze()` produces the scope graph as another binary buffer, addressing AST nodes by their offsets in the parse buffer. It reproduces `eslint-scope` for JavaScript and `@typescript-eslint/scope-manager` for TypeScript as one walk, checked against both. Where the two references disagree about ground both cover, `eslint-scope` wins; where only the TypeScript analyzer has an opinion, it wins. Three disagreements survive as options rather than decisions, because both answers are defensible: whether JSX references a factory such as `React` (`jsxPragma` and `jsxFragmentName`), whether the global scope is seeded with TypeScript's standard library (`globals`), and whether `export { a }` names a type as well as a value (`dialect`).
 
 There are two entry points over one walk. `analyze()` reads the binary buffers. `analyzeTree()` reads an ordinary ESTree tree from any ESLint-compatible parser, which is the compatibility path and lets scope analysis be replaced without replacing the parser:
 
@@ -294,7 +294,58 @@ Configuration is deliberately minimal, because the file name already says most o
 - **Declaration files come from the extension.** `.d.ts`, `.d.mts`, and `.d.cts` are ambient, so a `const` in one needs no initializer. Override with `parserOptions.declaration`.
 - **`sourceType`** comes from `languageOptions.sourceType`, which ESLint already resolves.
 
-Because the extension answers them, the parser resolves `dialect` and `jsx` up front and hands the same values to both `parse()` and `validate()`: a file is one kind or the other, so it is read that way and checked that way. That means a mistake that changes the tree is handled by `parse()` rather than being reported as not allowed, which is what `espree` and `@typescript-eslint/parser` do with the same text. A wrong tree for a valid program would be the worse outcome.
+Everything is still configurable via `parserOptions`:
+
+```ts
+export interface EslintParserOptions {
+
+	/** How the program should be interpreted. */
+	sourceType?: "script" | "module" | "commonjs";
+
+	/**
+	 * Whether TypeScript syntax is allowed. When omitted the dialect is taken
+	 * from the file's extension, so that TypeScript syntax in a `.js` file is
+	 * still reported as the mistake it is.
+	 */
+	dialect?: "js" | "ts";
+
+	/**
+	 * The language features to enable, spelled the way `espree` spells them so
+	 * that a configuration written for it keeps working.
+	 */
+	ecmaFeatures?: {
+		jsx?: boolean;
+		globalReturn?: boolean;
+		impliedStrict?: boolean;
+	};
+
+	/**
+	 * Whether the whole file is ambient. When omitted it is taken from the
+	 * file's extension, so a `.d.ts` lints without any configuration.
+	 */
+	declaration?: boolean;
+
+	/**
+	 * The TypeScript standard libraries whose globals the scope graph
+	 * declares, named the way `tsconfig.json` names them. When omitted, a
+	 * TypeScript file gets `["esnext"]`, the fallback `@typescript-eslint/parser`
+	 * uses without a project, and a JavaScript file gets none, which is what
+	 * `eslint-scope` gives it: ESLint supplies a JavaScript file's built-ins
+	 * itself, from `languageOptions.globals` and the ECMAScript version.
+	 *
+	 * Either way a `lib` global resolves only type references: value names
+	 * are ESLint's, through `languageOptions.globals`, so a built-in turned
+	 * `"off"` there stays undefined. See `libReferences` in
+	 * `docs/scope/api.md`.
+	 */
+	lib?: string[];
+
+	/** The path of the file being linted. */
+	filePath?: string;
+}
+```
+
+The parser resolves `dialect` and `jsx` up front and hands the same values to both `parse()` and `validate()`: a file is one kind or the other, so it is read that way and checked that way. That means a mistake that changes the tree is handled by `parse()` rather than being reported as not allowed, which is what `espree` and `@typescript-eslint/parser` do with the same text. A wrong tree for a valid program would be the worse outcome.
 
 Because `parseForESLint()` predates language plugins, `eslintParser` inherits the "too much parser responsibility" problem I explained earlier. That's accepted deliberately: `parseForESLint()` is the only hook that works with ESLint today, and this RFC is about getting the toolkit and its performance improvement into people's hands, not about fixing the integration point.
 
