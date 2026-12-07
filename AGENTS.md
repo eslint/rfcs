@@ -4,7 +4,7 @@
 
 - RFCs live in `designs/`. Create a directory named with the year and a concise description, such as `designs/2026-example-feature`.
 - Copy `templates/design.md` into that directory as `README.md`. Complete the template sections with enough detail to explain the proposal; put any accompanying images in the same directory.
-- Update the RFC in response to review feedback. The README describes an initial commenting period followed by a final commenting period before approval.
+- Update the RFC in response to review feedback. The [README](https://github.com/eslint/rfcs#the-rfc-approval-process) describes an initial commenting period followed by a final commenting period before approval.
 - When an RFC is implemented, update it with a link to the implementation pull request.
 
 ## Validation
