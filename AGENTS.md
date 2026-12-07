@@ -34,7 +34,7 @@ When submitting a new RFC, follow these guidelines:
 
 ESLint's [AI Usage Policy](https://eslint.org/docs/latest/contribute/ai-policy) requires that AI-assisted contributions be disclosed. Whenever you (an AI) create content on GitHub for this project, you **must** include a disclosure, using the name of the model actually producing the content (for example, `Claude Opus 5`):
 
-- **Issues** — add a bold sentence to the top of body:
+- **Issues** — add a bold sentence to the top of the body:
 
     **This issue was created with AI (Claude Opus 5).**
 
