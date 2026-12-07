@@ -30,7 +30,7 @@ Trying to decide which `ecmaVersion` a feature belongs in isn't a good use of ti
 
 The overall design consists of:
 
-1. Adding support `"latest"` internal to ESLint so that we're not calculating yearly editions for `ecmaVersion`.
+1. Adding support for `"latest"` internal to ESLint so that we're not calculating yearly editions for `ecmaVersion`.
 2. Stop adding new yearly/numeric editions; consider the current yearly/numeric editions to be frozen and deprecated.
 3. Going forward, only update `"latest"` when new features reach stage 4.
 
@@ -38,7 +38,7 @@ Plan:
 
 - [`conf/globals.js`](https://github.com/eslint/eslint/blob/main/conf/globals.js) - Add a new `latest` entry that will contain all globals past ES2026. We'll no longer add year or numeric edition configurations.
 - [`lib/rules/utils/ast-utils.js`](https://github.com/eslint/eslint/blob/main/lib/rules/utils/ast-utils.js) - Update `ECMASCRIPT_GLOBALS` to be `globals.latest`.
-- [`lib/languages/js/index.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/index.js) - Update the `normalizeEcmaVersionForLanguageOptions()` to return `"latest"` as the default value.
+- [`lib/languages/js/index.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/index.js) - Update the `normalizeEcmaVersionForLanguageOptions()` to return `new Date().getFullYear() + 1` as the default value.
 - [`lib/languages/js/source-code/source-code.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/source-code/source-code.js) - Update `getGlobalsForEcmaVersion()` to properly default to `globals.latest`.
 
 ## Documentation
@@ -55,27 +55,31 @@ Plan:
 
 ## Backwards Compatibility Analysis
 
-There are two areas of concern: parsers and rules.
+The primary compatibility concern has to do with rules that check `context.languageOptions.ecmaVersion`. In core ESLint we have seven such rules:
 
-For parsers, we'll be passing `"latest"` to parsers instead of the yearly value we currently always calculate. However, the three most common parsers already support `"latest"` as a valid value of `ecmaVersion`:
+- `no-lone-blocks`
+- `no-inner-declarations`
+- `require-unicode-regexp`
+- `prefer-regex-literals`
+- `no-misleading-character-class`
+- `comma-dangle`
+- `func-name-matching`
 
-- [Espree](https://github.com/eslint/js/tree/main/packages/espree#options)
-- [typescript-eslint/parser](https://typescript-eslint.io/packages/parser/#ecmaversion)
-- [Babel ESLint parser](https://github.com/babel/babel/blob/06fb199e92c8dc905edc6687b0d692d964636115/eslint/babel-eslint-parser/src/configuration.ts#L6)
+The most common comparison is `ecmaVersion < 2015` (or `ecmaVersion >= 2015`). The regex-related rules use the `ecmaVersion` to determine which regular expression features are available. `comma-dangle` checks for `ecmaVersion < 2017` to determine if dangling commas are allowed for function parameters.
 
-This doesn't cover all possible parsers but does represent a good portion of custom parsers.
+I did a search of GitHub to see what custom rules use `ecmaVersion`, and most that do are comparing against 2015 to determine the correct behavior.
 
-For rules, if they are using `context.languageOptions.ecmaVersion` as a number (i.e., `context.languageOptions.ecmaVersion > 2020`), then passing `"latest"` will break that logic.
+Because `ecmaVersion` will always be set to a future year (rather than `"latest"`), all of these comparisons continue to work.
 
 
 ## Alternatives
 
 - **Rearrange which `ecmaVersion` features belong to which spec as needed.** This could cause confusion, but having features in the wrong specification editions also causes confusion.
-- **Add new stage 4 features only to `latest` until they land on a spec.** We could then continue adding new features without worrying about them landing in the wrong specification. When they finally land, we can add them to the correct yearly/numeric edition and continue supporting these intermediate editions going forward. This would be complicated by the relationship between Espree and Acorn, meaning we'd need to filter Acorn's behavior should it land features in the wrong specification.
+- **Add new stage 4 features only to `latest` until they land on a spec.** Make no other changes besides keeping a separate `latest` collection of syntax and globals changed. We could then continue adding new features without worrying about them landing in the wrong specification. When they finally land, we can add them to the correct yearly/numeric edition and continue supporting these intermediate editions going forward. This would be complicated by the relationship between Espree and Acorn, meaning we'd need to filter Acorn's behavior should it land features in the wrong specification.
 
 ## Open Questions
 
-* **Should we apply the same logic to Espree?** We can control this fairly easily from ESLint itself by filtering `ecmaVersion` values before we pass then to the parser, but do we also want Espree to have the same behavior? Or should it continue adding year versions because Acorn does?
+* **Should we apply the same logic to Espree?** We can control this fairly easily from ESLint itself by filtering `ecmaVersion` values before we pass then to the parser, but do we also want Espree to have the same behavior? Or should it continue adding year versions because Acorn does and ESLint is the translator?
 
 * **There are a number of tools/tests that still use `LATEST_ECMA_VERSION`, do they need to?** These seems to iterate over all possible values of `ecmaVersion` ([example](https://github.com/eslint/eslint/blob/7c37fd625763ad25ec550e009a0515a287623624/tools/check-rule-examples.js#L16)). Can we normalize those instances to just `3`, `5`, and `"latest"`?
 
@@ -85,7 +89,14 @@ None.
 
 ## Frequently Asked Questions
 
-None so far.
+**Why are we using `new Date.getFullYear() + 1` as a placeholder for `"latest"`?**
+
+There are three reasons:
+
+1. Rules need a numeric, yearly value to compare against for backwards compatibility. We can't just pass `"latest"` because that would break existing rules.
+2. We need a value that has a clear and obvious relationship to existing specifications and is far enough in the future so as no to be confusing. (We could use `Infinity` instead, but I think the meaning would be lost.) The current year + 1 ensures that the value properly conveys "latest" while staying in the same format as other values.
+3. A lot of ESLint-compatible parsers accept `ecmaVersion` as an argument, and they explicitly accept the numeric and yearly values (some also support `"latest"`). Having a yearly value ensures that if it's passed into a parser inside of a rule (which does happen in the wild) that there is no breakage.
+
 
 ## Related Discussions
 
