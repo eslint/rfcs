@@ -30,20 +30,25 @@ Trying to decide which `ecmaVersion` a feature belongs in isn't a good use of ti
 
 The overall design consists of:
 
-1. Adding support for `"latest"` internal to ESLint so that we're not calculating yearly editions for `ecmaVersion`.
-2. Stop adding new yearly/numeric editions; consider the current yearly/numeric editions to be frozen and deprecated.
-3. Going forward, only update `"latest"` when new features reach stage 4.
+1. Update Espree so any `ecmaVersion` value above 2026 (or its numeric equivalent) is automatically mapped to `"latest"`. (It currently throws.)
+2. Add support for `"latest"` internal to ESLint so that we're not calculating yearly editions for `ecmaVersion`.
+3. Stop adding new yearly/numeric editions; consider the current yearly/numeric editions to be frozen and deprecated.
+4. Going forward, only update `"latest"` when new features reach stage 4.
 
-Plan:
+In Espree:
 
-- [`conf/ecma-versions.js`](https://github.com/eslint/eslint/blob/main/conf/ecma-version.js) - Continue updating `LATEST_ECMA_VERSION` to the latest year specification we support.
+- [`espree/lib/options.js`](https://github.com/eslint/js/blob/main/packages/espree/lib/options.js#L64) - Update `normalizeEcmaVersion()` so that any value above 2026 or its numeric equivalent is automatically set to the equivalent of `"latest"` rather than throwing an error.
+
+In ESLint: 
+
+- [`conf/ecma-version.js`](https://github.com/eslint/eslint/blob/main/conf/ecma-version.js) - Set `LATEST_ECMA_VERSION` to `new Date().getFullYear() + 1`.
 - [`conf/globals.js`](https://github.com/eslint/eslint/blob/main/conf/globals.js) - Add a new `latest` entry that will contain all globals past ES2026. We'll no longer add year or numeric edition configurations.
 - [`lib/rules/utils/ast-utils.js`](https://github.com/eslint/eslint/blob/main/lib/rules/utils/ast-utils.js) - Update `ECMASCRIPT_GLOBALS` to be `globals.latest`.
 - [`lib/languages/js/source-code/source-code.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/source-code/source-code.js) - Update `getGlobalsForEcmaVersion()` to default to `globals.latest`.
 
 ### How ESLint parsers behave
 
-In general, ESLint parsers either ignore `ecmaVersion` completely or they throw for unknown values. However, they all accept `"latest"`.
+In general, ESLint parsers either ignore `ecmaVersion` completely or they throw for unknown values. However, the ones that throw do so because Espree throws, and they embed Espree. By updating Espree to not throw and then encouraging these parsers to update, all custom parsers will then accept unknown values like a future year.
 
 | Parser (version tested) | What uses ecmaVersion | Future year (2027, 2030) | Out-of-range number (99, 18, 2014) | "latest" | Bad type ("next", "2022", null) | Gates syntax? |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -75,7 +80,6 @@ Update these pages to mention only `3`, `5`, and `latest` as officially supporte
 - **People lose the ability to pin to a specific older `ecmaVersion`.** This may affect people who target runtimes that haven't yet been updated to the latest specification, including older runtimes that are no longer receiving updates. Practically speaking, as long we just deprecate and don't remove the existing yearly version options, this shouldn't affect people. For anything else going forward, people can always implement custom rules to catch specific syntax that they know shouldn't be allowed.
 - **Confusion around why some years work and some don't.** I'm hoping this confusion is minimal as most people won't be using individual edition numbers.
 - **Acorn will still add yearly/numeric editions.** These will flow through to Espree. That may be okay because most people won't use Espree directly.
-- **We need to keep managing the latest ECMA version value.** This spans ESLint, Espree, and eslint-scope and is pure overhead.
 
 ## Backwards Compatibility Analysis
 
@@ -95,7 +99,6 @@ I did a search of GitHub to see what custom rules use `ecmaVersion`, and most th
 
 Because `ecmaVersion` will always be set to a future year (rather than `"latest"`), all of these comparisons continue to work.
 
-
 ## Alternatives
 
 - **Rearrange which `ecmaVersion` features belong to which spec as needed.** This could cause confusion, but having features in the wrong specification editions also causes confusion.
@@ -107,6 +110,8 @@ Because `ecmaVersion` will always be set to a future year (rather than `"latest"
 
 * **There are a number of tools/tests that still use `LATEST_ECMA_VERSION`, do they need to?** These seems to iterate over all possible values of `ecmaVersion` ([example](https://github.com/eslint/eslint/blob/7c37fd625763ad25ec550e009a0515a287623624/tools/check-rule-examples.js#L16)). Can we normalize those instances to just `3`, `5`, and `"latest"`?
 
+* **Is this a breaking change for ESLint?** I'm not sure at this point. Old values continue to work as-is. The `"latest"` value, which we can assume most people use, works once Espree is upgraded (which can be done as a minor release).
+
 ## Help Needed
 
 None.
@@ -117,6 +122,9 @@ None.
 
 While parsers all support `"latest"` as an `ecmaVersion` value, there are a lot of existing rules that compare `languageOptions.ecmaVersion` against a number. Passing `"latest"` into rules would break existing rules.
 
+**Why use `new Date().getFullYear() + 1` as the representation for `ecmaVersion: latest`?**
+
+Rules expect `languageOptions.ecmaVersion` to be normalized to a year value, which means we can't choose an arbitrary high number without breaking that expectation. Placing the value one year in the future signifies that this is forward-looking and ensure we don't need to keep updating the number manually.
 
 ## Related Discussions
 
