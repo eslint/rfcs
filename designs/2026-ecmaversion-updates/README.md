@@ -36,22 +36,46 @@ The overall design consists of:
 
 Plan:
 
+- [`conf/ecma-versions.js`](https://github.com/eslint/eslint/blob/main/conf/ecma-version.js) - Continue updating `LATEST_ECMA_VERSION` to the latest year specification we support.
 - [`conf/globals.js`](https://github.com/eslint/eslint/blob/main/conf/globals.js) - Add a new `latest` entry that will contain all globals past ES2026. We'll no longer add year or numeric edition configurations.
 - [`lib/rules/utils/ast-utils.js`](https://github.com/eslint/eslint/blob/main/lib/rules/utils/ast-utils.js) - Update `ECMASCRIPT_GLOBALS` to be `globals.latest`.
-- [`lib/languages/js/index.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/index.js) - Update the `normalizeEcmaVersionForLanguageOptions()` to return `new Date().getFullYear() + 1` as the default value.
-- [`lib/languages/js/source-code/source-code.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/source-code/source-code.js) - Update `getGlobalsForEcmaVersion()` to properly default to `globals.latest`.
+- [`lib/languages/js/source-code/source-code.js`](https://github.com/eslint/eslint/blob/main/lib/languages/js/source-code/source-code.js) - Update `getGlobalsForEcmaVersion()` to default to `globals.latest`.
+
+### How ESLint parsers behave
+
+In general, ESLint parsers either ignore `ecmaVersion` completely or they throw for unknown values. However, they all accept `"latest"`.
+
+| Parser (version tested) | What uses ecmaVersion | Future year (2027, 2030) | Out-of-range number (99, 18, 2014) | "latest" | Bad type ("next", "2022", null) | Gates syntax? |
+| --- | --- | --- | --- | --- | --- | --- |
+| espree 11.2.0 (ESLint default) | Parser and scope | Throws `Invalid ecmaVersion.` | Throws | Becomes 17 (ES2026) | Throws `must be a number or "latest"` | Yes |
+| vue-eslint-parser 10.5.1 | Passed to the `<script>` parser (espree by default); also scope and v-for parsing | Throws (espree) | Throws (espree) | Newest espree's latest | Strings throw; null is treated as latest | Yes, with espree |
+| svelte-eslint-parser 1.13.0 | Passed to the script parser (espree by default); scope; async prefix | Throws (espree) | Throws, but values of 5 or less are raised to 2015 first | OK | Strings throw; null becomes 2015 | Yes, with espree |
+| astro-eslint-parser 3.2.0 | Passed to the frontmatter parser (espree by default) | Throws (espree) | Throws, but values of 5 or less become 2015 | OK | Strings throw; null becomes 2015 | Yes, with espree |
+| @babel/eslint-parser 8.1.5 | eslint-scope only ("latest" becomes 1e8) | Accepted | Accepted | Accepted | Accepted; scope falls back to ES5 | No |
+| eslint-mdx 3.10.1 | eslint-scope only (non-numbers become espree's latest) | Accepted | Accepted | Accepted | Accepted | No (acorn always uses "latest") |
+| @typescript-eslint/parser 8.75.0 | Nothing (type declaration only) | Ignored | Ignored | Ignored | Ignored | No |
+| hermes-eslint 0.37.0 | Nothing | Ignored | Ignored | Ignored | Ignored | No |
+| jsonc-eslint-parser 3.3.2 | Nothing (always forced to "latest"; `jsonSyntax` controls the dialect) | Ignored | Ignored | Ignored | Ignored | No |
+| yaml-eslint-parser 2.1.0 | Nothing (`defaultYAMLVersion` instead) | Ignored | Ignored | Ignored | Ignored | n/a |
+| toml-eslint-parser 1.0.3 | Nothing (`tomlVersion` instead) | Ignored | Ignored | Ignored | Ignored | n/a |
+| @angular-eslint/template-parser 22.8.0 | Nothing | Ignored | Ignored | Ignored | Ignored | n/a |
+| @html-eslint/parser 0.69.0 | Nothing | Ignored | Ignored | Ignored | Ignored | n/a |
+| @graphql-eslint/eslint-plugin 5.0.0 parser | Nothing | Ignored | Ignored | Ignored | Ignored | n/a |
 
 ## Documentation
 
-- Update [JavaScript options](https://eslint.org/docs/latest/use/configure/language-options#specify-javascript-options) to mention only `3`, `5`, and `latest`.
-- Update [Configuration objects](https://eslint.org/docs/latest/use/configure/configuration-files#configuration-objects) to mention only `3`, `5`, and `latest`.
-- Update [Context object](https://eslint.org/docs/latest/extend/custom-rules#the-context-object) to mention only `3`, `5`, and `latest`.
+Update these pages to mention only `3`, `5`, and `latest` as officially supported. Mention the other numeric and year values as deprecated:
+
+- [JavaScript options](https://eslint.org/docs/latest/use/configure/language-options#specify-javascript-options)
+- [Configuration objects](https://eslint.org/docs/latest/use/configure/configuration-files#configuration-objects)
+- [Context object](https://eslint.org/docs/latest/extend/custom-rules#the-context-object)
 
 ## Drawbacks
 
 - **People lose the ability to pin to a specific older `ecmaVersion`.** This may affect people who target runtimes that haven't yet been updated to the latest specification, including older runtimes that are no longer receiving updates. Practically speaking, as long we just deprecate and don't remove the existing yearly version options, this shouldn't affect people. For anything else going forward, people can always implement custom rules to catch specific syntax that they know shouldn't be allowed.
 - **Confusion around why some years work and some don't.** I'm hoping this confusion is minimal as most people won't be using individual edition numbers.
 - **Acorn will still add yearly/numeric editions.** These will flow through to Espree. That may be okay because most people won't use Espree directly.
+- **We need to keep managing the latest ECMA version value.** This spans ESLint, Espree, and eslint-scope and is pure overhead.
 
 ## Backwards Compatibility Analysis
 
@@ -89,13 +113,9 @@ None.
 
 ## Frequently Asked Questions
 
-**Why are we using `new Date.getFullYear() + 1` as a placeholder for `"latest"`?**
+**Why can't we just use `"latest"` everywhere?**
 
-There are three reasons:
-
-1. Rules need a numeric, yearly value to compare against for backwards compatibility. We can't just pass `"latest"` because that would break existing rules.
-2. We need a value that has a clear and obvious relationship to existing specifications and is far enough in the future so as no to be confusing. (We could use `Infinity` instead, but I think the meaning would be lost.) The current year + 1 ensures that the value properly conveys "latest" while staying in the same format as other values.
-3. A lot of ESLint-compatible parsers accept `ecmaVersion` as an argument, and they explicitly accept the numeric and yearly values (some also support `"latest"`). Having a yearly value ensures that if it's passed into a parser inside of a rule (which does happen in the wild) that there is no breakage.
+While parsers all support `"latest"` as an `ecmaVersion` value, there are a lot of existing rules that compare `languageOptions.ecmaVersion` against a number. Passing `"latest"` into rules would break existing rules.
 
 
 ## Related Discussions
