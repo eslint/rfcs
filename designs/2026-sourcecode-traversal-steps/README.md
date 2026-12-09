@@ -1,4 +1,4 @@
-- Repo: eslint/eslint
+- Repo: eslint/eslint, eslint/rewrite
 - Start Date: 2026-11-19
 - RFC PR: https://github.com/eslint/rfcs/pull/156
 - Authors: Nicholas C. Zakas
@@ -83,7 +83,9 @@ without needing to duplicate logic.
 
 ### Consuming steps
 
-[`SourceCodeTraverser#traverseSync()`](https://github.com/eslint/eslint/blob/48207902fccd37450823b8fd07736d84449ec8e7/lib/linter/source-code-traverser.js#L288), which will be updated to also accept the new `WalkSteps` format and optionally call `SourceCode#walk()` when steps are not passed in as an argument. It will continue to support both formats even though `SourceCode#traverse()` will be deprecated.
+[`runRules()` in `Linter`](https://github.com/eslint/eslint/blob/fe57bdc2c384c888f74a5fd3a0c415758848d107/lib/linter/linter.js#L560) will be updated to optionally call `SourceCode#walk()` when available.
+
+[`SourceCodeTraverser#traverseSync()`](https://github.com/eslint/eslint/blob/48207902fccd37450823b8fd07736d84449ec8e7/lib/linter/source-code-traverser.js#L288) will be updated to also accept the new `WalkSteps` format and optionally call `SourceCode#walk()` when steps are not passed in as an argument. It will continue to support both formats even though `SourceCode#traverse()` will be deprecated.
 
 ### Parent arguments
 
