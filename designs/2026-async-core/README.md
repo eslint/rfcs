@@ -1,6 +1,6 @@
 - Repo: eslint/eslint, eslint/rewrite
 - Start Date: 2026-12-09
-- RFC PR: (leave this empty, to be filled in later)
+- RFC PR: https://github.com/eslint/rfcs/pull/159
 - Authors: Nicholas C. Zakas
 
 # Asynchronous Rules and Parsers
