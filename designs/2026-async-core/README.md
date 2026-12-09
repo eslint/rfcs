@@ -246,7 +246,8 @@ Because a `Linter` instance stores state about the most recent verification (for
 
 ## Related Discussions
 
-- [eslint/eslint#21654: Change Request: Support async rule visitor methods](https://github.com/eslint/eslint/issues/21654)
+- [eslint/eslint#21655: Change Request: Async rule visitor methods](https://github.com/eslint/eslint/issues/21655)
 - [eslint/eslint#15394: Change Request: Support async creation of rules](https://github.com/eslint/eslint/issues/15394)
+- [eslint/eslint#15475: Change Request: allow asynchronous parser](https://github.com/eslint/eslint/issues/15475)
 - [eslint/eslint#21653: feat: add async linting path for async rules and parsers](https://github.com/eslint/eslint/pull/21653)
 - [ESLint v8.4.0 released: new features for custom formatters](https://eslint.org/blog/2021/12/eslint-v8.4.0-released#new-features-for-custom-formatters)
