@@ -100,7 +100,7 @@ case is not supported in this RFC. No rule in these plugins use that second argu
 
 ## Drawbacks
 
-- ESLint needs to support both `Source#traverse()` and `SourceCode#walk()` to avoid breaking existing language plugins.
+- ESLint needs to support both `SourceCode#traverse()` and `SourceCode#walk()` to avoid breaking existing language plugins.
 - Language implementations and tests must be updated, including those that
   currently pass parent nodes as visit arguments.
 - The parallel arrays are less self-describing than individual step objects and
