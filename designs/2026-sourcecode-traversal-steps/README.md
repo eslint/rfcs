@@ -111,7 +111,7 @@ case is not supported in this RFC. No rule in these plugins use that second argu
 
 This proposal is backwards compatible for ESLint itself. It will continue working with all existing language plugins even if they don't make this change.
 
-This proposal is also backwards compatible for language plugins that use `TraverseStepsBuilder` to create the new return value, provided that no existing custom rules are using the second argument of a visit step to access a parent node. This is easily addressed by using the already-prevalent `SourceCode#getParent()` method.
+This proposal is also backwards compatible for language plugins that use `StepsBuilder` to create the new return value, provided that no existing custom rules are using the second argument of a visit step to access a parent node. This is easily addressed by using the already-prevalent `SourceCode#getParent()` method.
 
 ## Alternatives
 
