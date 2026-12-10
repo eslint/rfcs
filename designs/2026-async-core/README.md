@@ -94,10 +94,10 @@ The existing `verify()` and `verifyAndFix()` remain synchronous and behave as be
 
 Internally, the work is split so the synchronous and asynchronous paths share as much code as possible:
 
-- `createRuleListeners()` accepts an `isAsync` flag. In synchronous mode it throws if `create()` returns a promise; in asynchronous mode it returns the promise (wrapped so that errors still include the rule ID).
+- `createRuleListeners()` accepts an `isAsync` flag. In synchronous mode it throws if `create()` returns a promise; in asynchronous mode it returns the promise, converted to a native promise with `Promise.resolve()` so that any thenable works, and wrapped so that errors still include the rule ID.
 - `runRules()` becomes `createRuleVisitor()`, which only sets up rules and returns the visitor and traversal steps; the caller then does the traversal itself. Rule setup goes through the rules synchronously until it finds one whose `create()` returns a promise, and only then switches to an `async` loop for the rest. Fully synchronous rules therefore create no extra promises.
 - Preprocessing, planning what to do with each code block, inline config handling, error context, and postprocessing are pulled out into helpers (`preprocessCodeBlocks()`, `planCodeBlock()`, `postprocessMessages()`, `addLintErrorContext()`, `finishLint()`) that both paths call.
-- The fix loop in `verifyAndFix()` is turned into a generator, `#fixPasses()`. The generator yields the text to verify for each pass and receives the resulting messages back. `verifyAndFix()` drives it by calling `verify()`, and `verifyAndFixAsync()` drives it by awaiting `verifyAsync()`. The fix logic itself is written only once.
+- The fix loop in `verifyAndFix()` is turned into a generator, `#fixPasses()`. The generator yields the text to verify for each pass and receives the resulting messages back. `verifyAndFix()` drives it by calling `verify()`. `verifyAndFixAsync()` drives it by awaiting a private `#verifyAsync()` method, which does the same work as `verifyAsync()` but skips the one-verification-at-a-time check described below. That check would otherwise reject every fix pass, because `verifyAndFixAsync()` itself counts as the verification in progress. The fix logic itself is written only once.
 
 ### One verification at a time per Linter
 
@@ -108,6 +108,8 @@ To prevent this, a `Linter` instance allows only one asynchronous verification a
 ```
 Cannot start a new verification while an asynchronous verification is in progress on the same Linter instance. Wait for the pending verifyAsync() or verifyAndFixAsync() call to complete, or use a separate Linter instance.
 ```
+
+This check applies only to calls from outside. While `verifyAndFixAsync()` is running, its own fix passes go through the private `#verifyAsync()` method described above, so they aren't rejected, but a call to the public `verifyAsync()` from anywhere else still is.
 
 To lint several files concurrently, use a separate `Linter` instance for each.
 
@@ -126,6 +128,8 @@ To lint several files concurrently, use a separate `Linter` instance for each.
 The `verifyText()` function in [`lib/eslint/eslint-helpers.js`](https://github.com/eslint/eslint/blob/main/lib/eslint/eslint-helpers.js) switches from `linter.verifyAndFix()` to `await linter.verifyAndFixAsync()`. Because `ESLint#lintFiles()` and `ESLint#lintText()` both go through this function, asynchronous rules and parsers work from the CLI and from the `ESLint` class without any configuration.
 
 `ESLint#lintFiles()` already reads files concurrently and shares a single `Linter` instance. To respect the one-verification-at-a-time rule above, `verifyText()` now keeps a queue for each `Linter` instance (a `WeakMap` from `Linter` to the most recent pending verification). Each verification waits for the previous one on that linter to settle before starting. If one file fails, its error aborts the shared `AbortController`, and queued verifications check the signal before starting so they fail immediately rather than continuing to lint.
+
+This queue means that, within one thread, files are verified one at a time. Reading files still happens concurrently, but if an asynchronous listener in one file is waiting on I/O, the next file's verification doesn't start until that wait is over. Today this changes nothing in practice: verification is synchronous, so two files could never be verified at the same moment in one thread anyway. It does mean asynchronous rules can't overlap their I/O across files. The `--concurrency` option still lints files in parallel across worker threads, because each thread has its own `Linter`. Giving each file its own `Linter` would let asynchronous I/O overlap across files. This RFC keeps the shared `Linter` to stay close to how the `ESLint` class works today; switching later wouldn't change any public API.
 
 ### RuleTester
 
@@ -163,9 +167,15 @@ As with `Linter`, the assertion logic for valid and invalid test cases is writte
 
 The types for `create()` and `parse()` can't be widened in this repository alone. `Rule.RuleModule` extends `RuleDefinition` from `@eslint/core`, and `Language#parse()` is also defined there. Both need to be updated in [eslint/rewrite](https://github.com/eslint/rewrite) to allow promise return values:
 
-- `RuleDefinition#create()` returns `RuleVisitor | Promise<RuleVisitor>`.
-- Rule listener functions return `void | Promise<void>`.
-- `Language#parse()` returns `ParseResult | Promise<ParseResult>`.
+- `RuleDefinition#create()` returns `RuleVisitor | PromiseLike<RuleVisitor>`.
+- Rule listener functions return `unknown`.
+- `Language#parse()` returns `ParseResult | PromiseLike<ParseResult>`.
+
+`PromiseLike` is used instead of `Promise` because ESLint accepts any thenable, not only native promises, and `PromiseLike` covers both.
+
+The listener return type is `unknown` rather than `void | Promise<void>` because the narrower type would reject listeners that work today. For example, `node => names.push(node.name)` returns a number, and `async node => names.push(node.name)` returns `Promise<number>`; neither fits `void | Promise<void>`. ESLint ignores what a synchronous listener returns and only waits for a thenable, so `unknown` describes the runtime behavior. Keeping the current `void` type would also accept both listeners, but it causes typescript-eslint's [`no-misused-promises`](https://typescript-eslint.io/rules/no-misused-promises/) rule to report every `async` listener, because it flags passing a promise-returning function where a `void` return is expected.
+
+Once `@eslint/core` is updated, `Rule.RuleModule#create()` and the listener types in `Rule.NodeListener` and `Rule.RuleListener` in `lib/types/index.d.ts` get the same changes.
 
 ### Out of scope
 
@@ -187,6 +197,8 @@ Processors (`preprocess()` and `postprocess()`) remain synchronous. Nothing in t
 **Slightly more overhead in the CLI.** Because the `ESLint` class always uses the asynchronous path, every file goes through at least a few extra promises. Benchmarks on ESLint's performance fixture showed no measurable difference (single-file linting at 1.00×, 95% CI 0.98–1.05; multi-file at 1.02×, 95% CI 0.98–1.05), but it's not literally zero.
 
 **Asynchronous listeners can be slow.** Because listeners run one at a time, a rule that awaits a network request in every `Identifier` listener will make linting very slow. This is a documentation and education problem more than a design problem, but this RFC makes it possible to write such rules.
+
+**Asynchronous I/O doesn't overlap across files in one thread.** Because the `ESLint` class shares one `Linter` and verifies one file at a time, a rule waiting on I/O in one file holds up verification of the next file in the same thread. Only `--concurrency` overlaps that work, by running separate threads.
 
 **A new restriction on `Linter`.** The one-verification-at-a-time rule is new. It only applies when asynchronous methods are in use, but it's one more thing integrators need to know.
 
@@ -230,7 +242,7 @@ None.
 
 **Will this make linting faster?**
 
-No. Listeners still run one at a time, so asynchronous rules don't speed up linting of a single file. The `ESLint` class already lints multiple files concurrently (and in multiple threads with the `--concurrency` option), and that continues to work. The goal of this RFC is to make asynchronous rules and parsers possible, not to change performance.
+No. Listeners still run one at a time, so asynchronous rules don't speed up linting of a single file. Within one thread, the `ESLint` class also verifies files one at a time, as it does today, so an asynchronous listener waiting on I/O in one file delays the next file. Reading files still happens concurrently, and the `--concurrency` option still lints files in parallel across threads. The goal of this RFC is to make asynchronous rules and parsers possible, not to change performance.
 
 **Why does `verify()` throw for an asynchronous `create()` but not for an asynchronous listener?**
 
