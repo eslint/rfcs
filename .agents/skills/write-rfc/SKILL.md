@@ -13,12 +13,12 @@ Read everything before writing. Use `gh` for all of it.
 
 - **The implementation PR, if there is one.** `gh pr view <n> --repo eslint/<repo> --json title,body,files` gives the author's own summary, including what they want reviewers to focus on. That list usually becomes Open Questions and Drawbacks. Save the diff to the scratchpad with `gh pr diff <n> --repo eslint/<repo> > <scratchpad>/diff.patch` and read the `lib/` and `docs/` parts. The PR's docs changes are often the clearest source for the user-facing behavior, and the type definitions show the exact public API.
 - **The related issues.** Read the original request in each one. Search for others with `gh search issues "<keywords>" --repo eslint/eslint`. A feature often has several open issues, for example one per piece: async `create()`, async listeners, and async parsers were three separate issues.
-- **Example RFCs for tone.** If the user names example RFC PRs, read their text. RFCs in open PRs aren't on `main`. Fetch them from the PR's branch with `gh pr view <n> --json headRefName,files` and then `gh api "repos/eslint/rfcs/contents/<path>?ref=<branch>" -H "Accept: application/vnd.github.raw"`.
+- **Example RFCs for tone.** If the user names example RFC PRs, read their text. RFCs in open PRs aren't on `main`, and the PR's branch is often in the author's fork, so don't fetch by branch name. Get the head commit with `gh pr view <n> --repo eslint/rfcs --json headRefOid,files`, then fetch the file at that commit with `gh api "repos/eslint/rfcs/contents/<path>?ref=<headRefOid>" -H "Accept: application/vnd.github.raw"`. This works for fork PRs because GitHub keeps every PR's commits in the base repository.
 - **`templates/design.md`.** Every section in it appears in the RFC, in that order.
 
 ## 2. Write the RFC
 
-Put it in `designs/<year>-<short-name>/README.md`. If the current branch name already looks like a design directory name, use it.
+When revising an existing RFC, edit it in its existing directory, whatever the branch is called. When creating a new RFC, put it in `designs/<year>-<short-name>/README.md`. If the current branch name already looks like a design directory name, use it for the new directory.
 
 Fill in the header: `Repo` lists every repository that needs changes, including follow-ups such as `eslint/rewrite` for `@eslint/core` types or `@eslint/compat`. `Start Date` is today. Leave `RFC PR` as the template says until the PR exists.
 
@@ -33,7 +33,7 @@ What each section needs:
 
 - **Summary.** One short paragraph or a short list of what changes, plus the new public API by name. This gets pasted into the PR description, so it has to stand on its own.
 - **Motivation.** Concrete situations where users hit the problem today, each tied to an issue or a real plugin. If current behavior fails silently or misleadingly, say exactly what happens. That's often the strongest argument. Mention prior changes in ESLint that went the same way.
-- **Detailed Design.** Start with how the layers fit together. Show what a user or plugin author writes. Pull out the one or two decisions reviewers will argue about (for example "listeners run one at a time, in order") into their own subsection, and explain *why*. Then go file by file. Link each file on `main` (`https://github.com/eslint/eslint/blob/main/lib/...`) and name the classes, methods, and helpers that change. Quote new error messages exactly. Link the implementation PR. End with what's out of scope.
+- **Detailed Design.** Start with how the layers fit together. Show what a user or plugin author writes. Pull out the one or two decisions reviewers will argue about (for example "listeners run one at a time, in order") into their own subsection, and explain *why*. Then go file by file. Link each existing file on `main` (`https://github.com/eslint/eslint/blob/main/lib/...`). A file the implementation adds isn't on `main` yet, so link to it in the implementation PR's diff instead. Name the classes, methods, and helpers that change. Quote new error messages exactly. Link the implementation PR. End with what's out of scope.
 - **Documentation.** List the specific pages that change, and say whether a blog post is warranted.
 - **Drawbacks.** Include maintenance cost, ecosystem tools that will break or need updates (name them), performance with real numbers if the PR has them, and new restrictions on the API.
 - **Backwards Compatibility Analysis.** Go through each audience separately: users of the existing API, CLI and `ESLint` class users, plugin and language authors, and integrations. Look for behavior that changes *indirectly*. For example, switching the CLI to a new code path can make previously ignored rule behavior start counting.
@@ -46,9 +46,9 @@ What each section needs:
 ## 3. Verify before handing over
 
 - **Facts about other tools.** Don't state what another project supports from memory. Check its docs or source, link the source in the RFC, and say how its approach differs from the proposal. If you can't verify a claim, tell the user rather than leaving it in.
-- **Issue numbers and titles.** Check each link with `gh issue view <n> --json title`. Neighboring issue numbers are easy to mix up. In one RFC, the visitor-methods issue was #21655, but the link pointed to #21654, the Modernization Plan.
+- **Issue numbers and titles.** Check each link in the repository it belongs to, with `gh issue view <full issue URL> --json title` or `gh issue view <n> --repo eslint/<repo> --json title`. A bare number checks the current checkout's repository, `eslint/rfcs`, which can match an unrelated issue. Neighboring issue numbers are easy to mix up. In one RFC, the visitor-methods issue was #21655, but the link pointed to #21654, the Modernization Plan.
 - **Template compliance.** Every template section is present, and none of the template's HTML comments are left in.
-- **Links and code.** Every file link points to a real path on `main`. Every code sample matches the API in the implementation.
+- **Links and code.** Every link to an existing file points to a real path on `main`, and every link to a new file points to the implementation PR. Every code sample matches the API in the implementation.
 
 When you hand the RFC over, list anything you couldn't verify.
 
