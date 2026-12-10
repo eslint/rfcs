@@ -181,7 +181,7 @@ tree   files=… ok=… mismatch=0 threw=0
 
 Zero mismatches is the standard; anything else is a regression. In addition, test262 checks what the parser rejects in JavaScript (no valid program rejected, no invalid one accepted), TypeScript's own conformance suite is run for both dialects, and `espree`'s test suite is run directly.
 
-Every intentional difference is written down in [`docs/deviations.md`](https://github.com/eslint/jsnext/blob/main/docs/deviations.md), and a difference that isn't on that list is a bug. The largest entry: where `@typescript-eslint/parser` omits a property or leaves it `undefined`, this parser sets it to `null`, so a node of a given type has the same shape every time. This also aligns better with how ESTree represents missing details.
+Every intentional difference is written down in [`docs/deviations.md`](https://github.com/eslint/jsnext/blob/main/docs/deviations.md), and a difference that isn't on that list is a bug. The largest entry: where `@typescript-eslint/parser` omits a property or leaves it `undefined`, this parser sets it to `null`, so a node of a given type has the same shape every time. This also aligns better with how ESTree represents missing details. The parser ships its own node types, separate from `@types/estree`, to better address some of the discrepancies.
 
 The known gaps are also written down. The notable one is that TypeScript's parser recovers from syntax errors and produces a tree while this one throws. Matching that recovery is not a goal.
 
@@ -353,6 +353,12 @@ Shipping the parser allows us to start switching smaller projects (like `@eslint
 
 **What this does not give us.** Core rules are still core rules. `no-undef` and `no-unused-vars` must be turned off for `**/*.ts`, exactly as typescript-eslint recommends, because `no-undef` reports every name from TypeScript's standard library (which isn't loaded) and `no-unused-vars` reports the parameters of declaration-only signatures (which have nowhere to be used). There are no TypeScript-specific rules and no typed linting.
 
+### Parser syntax support
+
+Up to this point, ESLint's policy has been to only support new ECMAScript features when they reach stage 4. TypeScript's bar for inclusion is lower and in order to be compatible, we need to adjust.
+
+The new parser will support all of the syntax supported by TypeScript's `esnext` option. We'll try to synchronize this with TypeScript beta releases so the changes are ready when the stable release is published.
+
 ### Out of scope: typed linting
 
 This proposal does not include type-aware linting, and the parser it proposes cannot do type-aware linting in the way typescript-eslint does. As the first objection in the motivation says, TypeScript's type APIs only accept its own nodes, so any type-aware rule built on this parser would need a mapping layer, at which point most of the work `@typescript-eslint/parser` does today has to be done anyway.
@@ -441,7 +447,7 @@ Behavior differences a user will actually notice when switching:
 
 ## Open Questions
 
-1. **What "supports TypeScript" means as a version policy.** We support ECMAScript features at stage 4. TypeScript has no equivalent gate. Do we track TypeScript releases, betas, or shipped-and-stable syntax only, and what do we say when we're behind? TypeScript also supports stage 3 syntax and [decorators](https://github.com/tc39/proposal-decorators) (stage 2.7).
+None.
 
 ## Help Needed
 
@@ -476,7 +482,7 @@ This RFC is intended to be the first of a multi-phase process to modernize ESLin
 
 **Does this mean ESLint will depend on TypeScript?**
 
-No. That's the point. `@eslint/jskit` has no dependency on the `typescript` package. If we later add typed linting through a types provider, TypeScript would be a peer dependency of that provider, not of ESLint.
+No. That's the point. `@eslint/jskit` has no strict dependency on the `typescript` package. If we later add typed linting through a types provider, TypeScript would be a peer dependency.
 
 **Will my existing typescript-eslint setup break?**
 
