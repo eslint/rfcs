@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC proposes adding `languageOptions.parser` to `@eslint/markdown` so users can replace the built-in [`mdast-util-from-markdown`](https://github.com/syntax-tree/mdast-util-from-markdown) parser with another synchronous parser, along with `languageOptions.parserOptions` for parser-specific configuration. The immediate motivation is to integrate an optional Rust-based parser, but the API is not Rust-specific and can be used by other Markdown parsers. The built-in JavaScript parser remains the default, so existing configurations and browser usage are unchanged.
+This RFC proposes adding `languageOptions.parser` to `@eslint/markdown` so users can replace the built-in [`mdast-util-from-markdown`](https://github.com/syntax-tree/mdast-util-from-markdown) parser with another synchronous parser, along with `languageOptions.parserOptions` for parser-specific configuration. The immediate motivation is to integrate an optional Rust-based parser, but the API is not Rust-specific and can be used by other Markdown parsers. The built-in JavaScript parser remains the default, including in the browser. This is a breaking change for `@eslint/markdown` because existing configurations can apply a JavaScript parser to Markdown files.
 
 ## Motivation
 
@@ -122,7 +122,7 @@ The parser call remains synchronous. Returning a promise is not supported.
 
 ### Rust Parser Integration
 
-[lumir(@lumirlumir)](https://github.com/lumirlumir) will create and maintain community-driven `eslint-markdown-parser` as an independent package. It is not an official ESLint project, and the ESLint team is not responsible for its implementation, distribution, or maintenance. The package will use [`satteri`](https://github.com/bruits/satteri) under the hood, which exposes its Rust implementation to JavaScript through Node-API. The intended data flow is:
+[lumir(@lumirlumir)](https://github.com/lumirlumir) will create and maintain community-driven [`eslint-markdown-parser`](https://github.com/eslint-markdown/eslint-markdown/tree/main/packages/eslint-markdown-parser) as an independent package. It is not an official ESLint project, and the ESLint team is not responsible for its implementation, distribution, or maintenance. The package will use [`satteri`](https://github.com/bruits/satteri) under the hood, which exposes its Rust implementation to JavaScript through Node-API. The intended data flow is:
 
 1. `@eslint/markdown` passes the Markdown source string and language options to `eslint-markdown-parser`, which wraps `satteri` behind the `MarkdownParser` contract expected by `@eslint/markdown`.
 2. `eslint-markdown-parser` passes the Markdown source string to `satteri` through its Node-API binding.
@@ -226,6 +226,8 @@ The implementation in `eslint/markdown` will include:
 
 `eslint-markdown-parser` remains an optional runtime dependency and is developed and released separately. It is included in `@eslint/markdown` only as a development dependency for integration and compatibility testing.
 
+The implementation in `eslint`, the CLI option definition will mark `--parser` as deprecated. The flag sets `overrideConfig.languageOptions.parser` globally, so it can also override the parser for Markdown files.
+
 ## Documentation
 
 The `@eslint/markdown` README will document:
@@ -237,6 +239,8 @@ The `@eslint/markdown` README will document:
 - an example wrapping `mdast-util-from-markdown` with custom extensions.
 - the fact that parser behavior, platform support, and rule compatibility are the parser author's responsibility.
 
+The ESLint CLI documentation will state that `--parser` is deprecated and supported only for JavaScript configurations. Any other configuration, or a mix of languages, is an unsupported use case.
+
 After the parser option is released and an experimental version of `eslint-markdown-parser` is published, a blog post would be useful to invite users to try the Rust-based parser and provide feedback. The post can explain how to opt in and share the available compatibility and benchmark results, clearly identifying any preliminary findings.
 
 ## Drawbacks
@@ -245,9 +249,9 @@ Custom parsers may handle Markdown edge cases differently, resulting in differen
 
 ## Backwards Compatibility Analysis
 
-This proposal is additive. Configurations that do not specify `languageOptions.parser` or `languageOptions.parserOptions` continue to use `mdast-util-from-markdown` with the same GFM, frontmatter, and math extensions as today. The default dependency graph and browser behavior do not change.
+Configurations that do not specify `languageOptions.parser` or `languageOptions.parserOptions` for Markdown files continue to use `mdast-util-from-markdown` with the same GFM, frontmatter, and math extensions as today. The default dependency graph and browser behavior do not change.
 
-Only configurations using the new options are affected by the new validation and parser behavior. A custom parser that returns an incompatible tree may produce a parse error or rule failures, but no existing configuration can encounter that behavior before opting into the feature.
+When Markdown linting is enabled, `languageOptions.parser` can now apply to Markdown as well as JavaScript. For example, if one config object sets a JavaScript parser without specifying a `files` pattern and another enables `markdown/commonmark` for `.md` files, ESLint will use that parser to parse those Markdown files. The `@eslint/markdown` release notes will mark this as a breaking change and explain how affected users can update their configs.
 
 ## Alternatives
 
@@ -324,6 +328,12 @@ No. Matching node types and properties does not guarantee identical parsing sema
 ### Can a rule use `meta.languages` to require a particular parser?
 
 No. `meta.languages` describes compatibility with the selected ESLint language, not with a particular parser implementation, so it cannot express parser-specific compatibility. Parser and rule authors must document any such requirements or edge-case differences. A parser that exposes a different AST contract should be provided through a separate ESLint language rather than through `languageOptions.parser`.
+
+### Why deprecate the `--parser` CLI flag?
+
+This may be a case where it makes sense to deprecate and eventually remove the CLI flag. ESLint went through a period where there was a push to make everything configurable on the command line. In hindsight, that was probably unwise. There is no clear use case for `--parser` now.
+
+For the purposes of this RFC, the ESLint docs will mention that `--parser` is deprecated and is supported only for JavaScript configurations. Any other configuration, or a mix of languages, is an unsupported use case.
 
 ## Related Discussions
 
